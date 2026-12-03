@@ -1,14 +1,11 @@
-// Optional: paste your Firebase web config here so cloud sync works for you and
-// your friends without anyone pasting it in Settings. You can reuse the same
-// Firebase project as Kotoba Dojo — Kodo stores its data in its own document.
-// The web config is not a secret; your Firestore security rules protect the data.
-//
-// Example:
-// export const FIREBASE_CONFIG = {
-//   apiKey: "AIza...",
-//   authDomain: "your-project.firebaseapp.com",
-//   projectId: "your-project",
-//   appId: "1:123:web:abc"
-// };
-
-export const FIREBASE_CONFIG = null;
+// Kotoba Dojo: cloud sync settings for the kotoba-dojo-fa6a5 Firebase project.
+// These values identify the project; they are not passwords.
+// The Firestore security rules (firestore.rules) are what protect each person's data.
+window.FB_CONFIG = {
+  apiKey: "AIzaSyC0pYPQZL8RZsfBix2zeUeYuFTwZ-SpN7s",
+  authDomain: "kotoba-dojo-fa6a5.firebaseapp.com",
+  projectId: "kotoba-dojo-fa6a5",
+  storageBucket: "kotoba-dojo-fa6a5.firebasestorage.app",
+  messagingSenderId: "611836567666",
+  appId: "1:611836567666:web:ca3c8728c37cfe4ee822eb"
+};
