@@ -8,6 +8,10 @@ A phone-first coding dojo built like Kotoba Dojo. Each language has its own trac
 | **Python** | 16 (Beginner → Advanced) | Fundamentals → returns math, moving averages, backtesting, drawdown, Kelly, Sharpe, overfitting, testing |
 | C++ / OCaml | coming soon | Low-latency systems / Jane Street's language |
 
+**Glossary:** 201 terms, each with its symbol, a plain definition, a mini example, a Luau-vs-Python comparison where they differ, and a link to the lesson that teaches it. It also has a Symbol quiz and flashcards in the spaced-review deck. Finishing a lesson adds that lesson's terms to your review automatically.
+
+**Themes:** Ink (default), Matrix (green), Red pill and Blue pill, with live code rain. Pick one from ◐ on the home screen or in Settings.
+
 Code really runs on the device. Luau runs on the Luau VM compiled to WebAssembly (vendored in `vendor/luau-web`, MIT). Python runs on CPython via Pyodide, which downloads about 12 MB from jsDelivr the first time and is then cached for offline use.
 
 ## Put it on GitHub Pages (same as Kotoba)

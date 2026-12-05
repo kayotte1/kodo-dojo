@@ -1,8 +1,8 @@
 // Kodo Dojo service worker: offline app shell + cached Python runtime.
-const VERSION = "kodo-v1";
+const VERSION = "kodo-v2";
 const SHELL = [
 	"./", "index.html", "styles.css", "app.js", "config.js", "sync.js", "manifest.json",
-	"content/luau.js", "content/python.js",
+	"content/luau.js", "content/python.js", "content/glossary.js",
 	"engine/luau-core.js", "engine/py-core.js",
 	"workers/luau-worker.js", "workers/py-worker.js",
 	"vendor/luau-web/index.js", "vendor/luau-web/lib/Luau.Web.Asyncify.js", "vendor/luau-web/lib/Luau.Web.JSPI.js",

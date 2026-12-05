@@ -1,6 +1,7 @@
 // Kodo Dojo — learn to code with the science of learning.
 import { LUAU } from "./content/luau.js";
 import { PYTHON } from "./content/python.js";
+import { GLOSSARY, GLOSS_CATS } from "./content/glossary.js";
 import { FIREBASE_CONFIG } from "./config.js";
 
 // ───────────────────────── Data ─────────────────────────
@@ -11,13 +12,19 @@ const SOON = [
 ];
 const LEVELS = ["Beginner", "Intermediate", "Advanced"];
 const GRADABLE = new Set(["learn", "predict", "fill", "parsons", "bug", "mcq", "write"]);
-const REVIEWABLE = new Set(["learn", "predict", "fill", "parsons", "bug", "mcq"]);
+const REVIEWABLE = new Set(["learn", "predict", "fill", "parsons", "bug", "mcq", "term"]);
 const MASTERY = 0.8;
 const DAY = 86400000;
-const KIND_LABEL = { pre: "Guess first", learn: "Worked example", predict: "Predict the output", fill: "Complete the code", parsons: "Put it in order", bug: "Find the bug", mcq: "Concept check", write: "Write it yourself" };
+const KIND_LABEL = { pre: "Guess first", learn: "Worked example", predict: "Predict the output", fill: "Complete the code", parsons: "Put it in order", bug: "Find the bug", mcq: "Concept check", write: "Write it yourself", term: "Vocabulary" };
 
 const INDEX = new Map(); // "lu01:3" -> { track, lesson, idx, item }
 for (const track of TRACKS) for (const lesson of track.lessons) lesson.items.forEach((item, idx) => INDEX.set(`${lesson.id}:${idx}`, { track, lesson, idx, item }));
+// Glossary terms live in the same review system as "g:<id>" cards.
+const GT = { id: "glossary", name: "Glossary", color: "#c792ff", runtime: "luau" };
+const GL = { id: "gl", title: "Vocabulary", level: "", items: [] };
+const GMAP = new Map(GLOSSARY.map((g) => [g.id, g]));
+GLOSSARY.forEach((g, idx) => INDEX.set(`g:${g.id}`, { track: GT, lesson: GL, idx, item: { t: "term", g } }));
+const catName = (c) => (GLOSS_CATS.find((x) => x.id === c) || {}).name || c;
 const trackOf = (id) => TRACKS.find((t) => t.id === id);
 const lessonOf = (id) => { for (const t of TRACKS) { const l = t.lessons.find((x) => x.id === id); if (l) return { track: t, lesson: l }; } return null; };
 
@@ -142,7 +149,11 @@ function ask(msg, yes = "Yes", no = "Cancel") {
 		document.body.appendChild(d);
 	});
 }
-function setAccent(color) { document.documentElement.style.setProperty("--accent", color || "#7aa7ff"); }
+function setAccent(color) {
+	const r = document.documentElement;
+	if (r.dataset.skin) { r.style.removeProperty("--accent"); return; }
+	r.style.setProperty("--accent", color || "#7aa7ff");
+}
 
 const KW = {
 	luau: new Set("and break do else elseif end false for function if in local nil not or repeat return then true until while continue type export".split(" ")),
@@ -183,6 +194,8 @@ function go(h) { if (location.hash === h) route(); else location.hash = h; }
 function route() {
 	const [page, arg] = (location.hash || "#home").slice(1).split("-");
 	if (session && page !== "session") session = null;
+	document.body.classList.toggle("in-session", page === "session");
+	$app.onclick = null;
 	window.scrollTo(0, 0);
 	setAccent(null);
 	switch (page) {
@@ -196,6 +209,9 @@ function route() {
 		case "methods": return viewMethods();
 		case "prefs": return viewSettings();
 		case "notes": return viewNotes();
+		case "glossary": return viewGlossary();
+		case "symquiz": return startSymbolQuiz(arg);
+		case "vocab": return startVocab();
 		case "session": return session ? renderSession() : go("#home");
 		default: return viewHome();
 	}
@@ -223,6 +239,7 @@ function viewHome() {
 	$app.innerHTML = `
 		<div class="topbar">
 			<div class="brand"><div class="brand-mark">&lt;/&gt;</div><div><h1>Kodo Dojo</h1><div class="sub">${esc(hello)}${S.settings.name ? `, ${esc(S.settings.name)}` : ""}</div></div></div>
+			<button class="icon-btn" id="themesBtn" aria-label="Change theme">◐</button>
 			<button class="icon-btn" data-go="#prefs" aria-label="Settings">⚙︎</button>
 		</div>
 		<div class="card row">
@@ -245,12 +262,18 @@ function viewHome() {
 				<span class="chip">${m}/${n}</span></button>`;
 		}).join("")}
 		${SOON.map((t) => `<div class="card track-card locked"><div class="track-glyph" style="background:${t.color}">${esc(t.glyph)}</div><div class="grow"><h2>${esc(t.name)}</h2><p>${esc(t.tagline)}</p></div><span class="chip">Soon</span></div>`).join("")}
+		<div class="section-title">Vocabulary</div>
+		<button class="card gloss-promo" data-go="#glossary">
+			<div class="promo-tiles">${["~=", "λ", "σ", "f( )"].map((sy, i) => symTile({ sym: sy, cat: ["luau", "general", "trading", "python"][i] }, "md")).join("")}</div>
+			<div><h2>Glossary</h2><p>${GLOSSARY.length} terms and symbols, with a quiz and flashcards</p></div>
+		</button>
 		<div class="section-title">More</div>
 		<div class="tools">
 			<button class="tool" data-go="#methods"><b>The science</b><span>Why the lessons are built this way</span></button>
 			<button class="tool" data-go="#notes"><b>My notes</b><span>Your own explanations</span></button>
 		</div>`;
 	bindGo();
+	document.getElementById("themesBtn").onclick = openThemes;
 }
 function bindGo(root = $app) { root.querySelectorAll("[data-go]").forEach((b) => b.addEventListener("click", () => go(b.dataset.go))); }
 
@@ -338,7 +361,7 @@ function renderSession() {
 	if (s.i >= s.queue.length) return finishSession();
 	const e = s.queue[s.i];
 	setAccent(e.track.color);
-	const label = KIND_LABEL[e.item.t] + (s.mode === "review" || s.mode === "practice" || s.mode === "weak" ? ` · ${e.track.name} · ${e.lesson.title}` : "");
+	const label = s.mode === "symquiz" ? `Symbol quiz${s.streak > 1 ? ` · ${s.streak} in a row` : ""}` : e.item.t === "term" ? `Vocabulary · ${catName(e.item.g.cat)}` : KIND_LABEL[e.item.t] + (s.mode === "review" || s.mode === "practice" || s.mode === "weak" ? ` · ${e.track.name} · ${e.lesson.title}` : "");
 	$app.innerHTML = `
 		<div class="session-top">
 			<button class="icon-btn" id="quit" aria-label="Quit">✕</button>
@@ -351,7 +374,7 @@ function renderSession() {
 		if (s.mode === "lesson" && s.i > 0 && !(await ask("Leave this lesson? Your progress in it won't be saved.", "Leave", "Stay"))) return;
 		if (s.mode !== "lesson" && Object.keys(s.results).length) save();
 		session = null;
-		go(s.track ? `#track-${s.track.id}` : "#home");
+		go(s.mode === "symquiz" || s.mode === "vocab" ? "#glossary" : s.track ? `#track-${s.track.id}` : "#home");
 	};
 	const ctl = mountItem(document.getElementById("item"), e, s.mode);
 	const checkBtn = document.getElementById("check");
@@ -391,10 +414,12 @@ function showSheet(e, res, ctl) {
 	if (!isPre && res.correct) s.xp += firstRight ? (item.t === "write" ? 20 : 10) : 4;
 	if (isPre) s.xp += 2;
 	const good = isPre || res.correct;
-	const verdict = isPre ? (res.correct ? "Good guess!" : "Now you know.") : res.correct ? pick(["Correct.", "Nice.", "Exactly.", "Locked in.", "Clean."]) : "Not quite.";
+	if (s.mode === "symquiz" && first) { s.streak = res.correct ? (s.streak || 0) + 1 : 0; s.bestStreak = Math.max(s.bestStreak || 0, s.streak); }
+	let verdict = isPre ? (res.correct ? "Good guess!" : "Now you know.") : res.correct ? pick(["Correct.", "Nice.", "Exactly.", "Locked in.", "Clean."]) : "Not quite.";
+	if (s.mode === "symquiz" && res.correct && s.streak > 1) verdict += ` ${s.streak} in a row!`;
 	const why = `${res.detail ? `${res.detail}` : ""}${item.why ? `<div style="margin-top:6px">${esc(item.why)}</div>` : ""}${isPre ? `<div class="small muted" style="margin-top:8px">Guessing before you're taught makes the real answer stick better, even when the guess is wrong.</div>` : ""}`;
 	sheet.className = `sheet ${good ? "good" : "bad"}`;
-	const reviewish = ["review", "practice", "weak"].includes(s.mode);
+	const reviewish = ["review", "practice", "weak", "vocab"].includes(s.mode);
 	let buttons = `<button class="btn ${good ? "good" : "bad"} block" id="next">Continue</button>`;
 	if (reviewish && res.correct && REVIEWABLE.has(item.t)) {
 		buttons = `<div class="btn-row rate"><button class="btn" data-q="3">Hard<small>sooner</small></button><button class="btn good" data-q="4">Good<small>normal</small></button><button class="btn" data-q="5">Easy<small>later</small></button></div>`;
@@ -442,11 +467,36 @@ function mountItem(root, e, mode) {
 	};
 
 	if (item.t === "pre" || item.t === "mcq") {
-		const ob = optionsBlock(item.opts, item.a, false);
-		root.innerHTML = `<p class="q">${esc(item.q)}</p>${ob.html}`;
+		const ob = optionsBlock(item.opts, item.a, !!item.codeOpts);
+		root.innerHTML = `<p class="q">${esc(item.q)}</p>${item.sym ? symTile({ sym: item.sym, cat: item.symCat }, "xl") : ""}${ob.html}`;
+		if (item.codeOpts) root.querySelector(".opts").classList.add("symopts");
 		ob.bind();
 		ctl.ready = () => ob.sel !== null;
 		ctl.check = async () => { const ok = ob.grade(); return { correct: ok, detail: ok ? "" : `<b>Answer:</b> ${esc(item.opts[item.a])}` }; };
+	}
+
+	else if (item.t === "term") {
+		const g = item.g;
+		let revealed = false, knew = null;
+		const draw = () => {
+			root.innerHTML = `<p class="q">What's this called, and what does it do?</p>
+				${symTile(g, "xl")}
+				<p class="small muted" style="text-align:center;margin:-6px 0 14px">${esc(catName(g.cat))}</p>
+				${!revealed ? `<button class="btn block" id="reveal">Reveal</button>` : `
+				<div class="card gloss-reveal"><h2>${esc(g.term)}</h2><p style="color:var(--text);margin-bottom:10px">${esc(g.def)}</p><pre class="code">${hl(g.ex, g.lang)}</pre>${vsHTML(g)}</div>
+				<p class="small muted" style="margin:0 2px 8px">Be honest. It keeps your schedule accurate.</p>
+				<div class="btn-row"><button class="btn" data-k="0">Didn't know</button><button class="btn good" data-k="1">Knew it</button></div>`}`;
+			const rb = root.querySelector("#reveal");
+			if (rb) rb.onclick = () => { revealed = true; draw(); };
+			root.querySelectorAll("[data-k]").forEach((b) => (b.onclick = () => {
+				if (ctl.locked) return;
+				knew = b.dataset.k === "1"; ctl.locked = true; changed();
+				document.getElementById("check")?.click();
+			}));
+		};
+		draw();
+		ctl.ready = () => revealed && knew !== null;
+		ctl.check = async () => ({ correct: knew });
 	}
 
 	else if (item.t === "predict") {
@@ -642,6 +692,8 @@ function finishSession() {
 			if (S.cards[key] && prev) { if (!s.results[key]?.first) schedule(key, 1); return; }
 			schedule(key, s.results[key]?.first ? 4 : 1); scheduled++;
 		});
+		let vocab = 0;
+		for (const g of GLOSSARY) if (g.lesson === L.id && !S.cards[`g:${g.id}`]) { addTermCard(g.id, Date.now() + DAY); vocab++; }
 		save();
 		const idx = s.track.lessons.indexOf(L);
 		const next = s.track.lessons[idx + 1];
@@ -653,7 +705,7 @@ function finishSession() {
 			<div class="section-title" style="margin-top:6px">Explain it in your own words</div>
 			<p class="small muted" style="margin:0 4px 8px">${esc(L.recap)} Writing your own explanation is one of the strongest memory boosters there is.</p>
 			<textarea class="note" id="note" placeholder="Type your explanation…">${esc(S.notes[L.id] || "")}</textarea>
-			<p class="small muted" style="margin:8px 4px 14px">${scheduled ? `${scheduled} cards added to your spaced review.` : ""}</p>
+			<p class="small muted" style="margin:8px 4px 14px">${scheduled ? `${scheduled} cards added to your spaced review.` : ""}${vocab ? ` ${vocab} glossary term${vocab === 1 ? "" : "s"} too.` : ""}</p>
 			<div class="btn-row">${mastered && next ? `<button class="btn primary" id="done" data-to="#lesson-${next.id}">Next lesson</button>` : `<button class="btn primary" id="done" data-to="#lesson-${L.id}">${mastered ? "Done" : "Retry now"}</button>`}<button class="btn" id="done2" data-to="#track-${s.track.id}">Back to track</button></div>`;
 	} else if (s.mode === "test") {
 		const byLevel = {};
@@ -675,8 +727,8 @@ function finishSession() {
 		save();
 		body = `<div class="big-score">${Math.round(score * 100)}%</div>
 			<p class="muted" style="text-align:center;margin:4px 0 14px">${firstRight}/${keys.length} right · +${s.xp} XP</p>
-			<div class="card"><h2>${s.mode === "review" ? "Review complete" : "Practice complete"}</h2><p>${s.mode === "review" ? "Each card is rescheduled: the ones you knew come back in days or weeks, and the ones you missed come back soon." : "Mixing topics feels harder than doing one at a time. That's the point: it trains you to pick the right tool, not just repeat the last one."}</p></div>
-			<button class="btn primary block" id="done" data-to="${s.track ? `#track-${s.track.id}` : "#home"}">Done</button>`;
+			<div class="card"><h2>${s.mode === "review" || s.mode === "vocab" ? "Review complete" : s.mode === "symquiz" ? `Best streak: ${s.bestStreak || 0}` : "Practice complete"}</h2><p>${s.mode === "review" || s.mode === "vocab" ? "Each card is rescheduled: the ones you knew come back in days or weeks, and the ones you missed come back soon." : s.mode === "symquiz" ? "Missed a few? Tap a term in the glossary and add it to review. Recognizing symbols on sight is what makes reading code fast." : "Mixing topics feels harder than doing one at a time. That's the point: it trains you to pick the right tool, not just repeat the last one."}</p></div>
+			${s.mode === "symquiz" ? `<div class="btn-row"><button class="btn primary" id="done" data-to="#symquiz-${esc(s.cat || "all")}">Play again</button><button class="btn" id="done2" data-to="#glossary">Glossary</button></div>` : `<button class="btn primary block" id="done" data-to="${s.mode === "vocab" ? "#glossary" : s.track ? `#track-${s.track.id}` : "#home"}">Done</button>`}`;
 	}
 	$app.innerHTML = `<div class="topbar"><h1>${s.mode === "lesson" ? esc(s.lesson.title) : s.mode === "test" ? "Test results" : "Session complete"}</h1></div>${body}`;
 	const saveNote = () => { const n = document.getElementById("note"); if (n && s.lesson) { S.notes[s.lesson.id] = n.value.trim(); save(); } };
@@ -736,6 +788,210 @@ function viewNotes() {
 	bindGo();
 }
 
+// ───────────────────────── Glossary ─────────────────────────
+function symTile(g, size = "") {
+	const len = [...String(g.sym)].length;
+	const lc = len <= 3 ? "" : len <= 6 ? " len-m" : len <= 10 ? " len-l" : " len-xl";
+	return `<div class="sym ${size} cat-${esc(g.cat || "general")}${lc}" aria-hidden="true"><span>${esc(g.sym)}</span></div>`;
+}
+function vsHTML(g) {
+	if (!g.vs) return "";
+	return `<div class="vs"><div><span class="vs-l" style="--c:#00A2FF">Luau</span><code>${esc(g.vs.luau)}</code></div><div><span class="vs-l" style="--c:#FFC83D">Python</span><code>${esc(g.vs.python)}</code></div></div>`;
+}
+function addTermCard(id, due = Date.now()) {
+	const k = `g:${id}`;
+	if (!S.cards[k]) S.cards[k] = { ef: 2.5, iv: 0, reps: 0, due, lapses: 0, last: Date.now() };
+}
+const inDeck = (id) => !!S.cards[`g:${id}`];
+let gQuery = "", gCat = "all";
+function termOfDay() {
+	const d = new Date(); const n = Math.floor(new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() / DAY);
+	return GLOSSARY[(n * 37) % GLOSSARY.length];
+}
+function gCardHTML(g) {
+	const lesson = lessonOf(g.lesson);
+	return `<details class="gcard" data-id="${esc(g.id)}">
+		<summary>${symTile(g)}<div class="grow"><b>${esc(g.term)}</b><div class="gdef">${esc(g.def)}</div></div><span class="chev">›</span></summary>
+		<div class="gbody">
+			<p>${esc(g.def)}</p>
+			<pre class="code">${hl(g.ex, g.lang)}</pre>
+			${vsHTML(g)}
+			<div class="btn-row">
+				${lesson ? `<button class="btn" data-go="#lesson-${esc(g.lesson)}">Learn: ${esc(lesson.lesson.title)}</button>` : ""}
+				<button class="btn ${inDeck(g.id) ? "good" : ""}" data-deck="${esc(g.id)}">${inDeck(g.id) ? "In review ✓" : "+ Review"}</button>
+			</div>
+		</div>
+	</details>`;
+}
+function filteredTerms() {
+	const q = gQuery.trim().toLowerCase();
+	return GLOSSARY.filter((g) => (gCat === "all" || g.cat === gCat) && (!q || g.term.toLowerCase().includes(q) || g.sym.toLowerCase().includes(q) || g.def.toLowerCase().includes(q)));
+}
+function viewGlossary() {
+	const tod = termOfDay();
+	const deck = GLOSSARY.filter((g) => inDeck(g.id)).length;
+	const due = dueCards().filter((k) => k.startsWith("g:")).length;
+	$app.innerHTML = `<div class="topbar"><button class="icon-btn" data-go="#home" aria-label="Back">‹</button><div class="grow"><h1>Glossary</h1><div class="sub">${GLOSSARY.length} terms · ${deck} in your review deck</div></div></div>
+		<div class="card tod">
+			<div class="small muted">TERM OF THE DAY</div>
+			<div class="tod-row">${symTile(tod, "lg float")}<div class="grow"><h2>${esc(tod.term)}</h2><p>${esc(tod.def)}</p></div></div>
+			<button class="btn block ${inDeck(tod.id) ? "good" : ""}" data-deck="${esc(tod.id)}">${inDeck(tod.id) ? "In review ✓" : "+ Add to review"}</button>
+		</div>
+		<div class="tools">
+			<button class="tool game" data-go="#symquiz-${esc(gCat)}"><b>Symbol quiz</b><span>10 fast rounds: name the symbol, spot the syntax</span></button>
+			<button class="tool" data-go="#vocab"><b>Vocab review${due ? ` · ${due}` : ""}</b><span>${due ? "Flashcards due now" : deck ? "Nothing due. Nice." : "Add terms to start"}</span></button>
+		</div>
+		<input class="gsearch" id="gq" type="search" placeholder="Search terms, symbols, meanings…" value="${esc(gQuery)}" autocapitalize="off" autocorrect="off" spellcheck="false">
+		<div class="chips">${GLOSS_CATS.map((c) => `<button class="gchip ${gCat === c.id ? "on" : ""}" data-cat="${c.id}" style="--c:${c.color || "var(--accent)"}">${esc(c.name)}</button>`).join("")}</div>
+		<div id="glist"></div>`;
+	bindGo();
+	const drawList = () => {
+		const list = filteredTerms();
+		const box = document.getElementById("glist");
+		const missing = list.filter((g) => !inDeck(g.id)).length;
+		box.innerHTML = list.length ? `${list.map(gCardHTML).join("")}${missing ? `<button class="btn block" id="addAll" style="margin-top:6px">+ Add all ${missing} shown to review</button>` : ""}` : `<div class="card"><p>No terms match "${esc(gQuery)}".</p></div>`;
+		bindGo(box);
+		const aa = document.getElementById("addAll");
+		if (aa) aa.onclick = () => { list.forEach((g) => addTermCard(g.id)); save(); toast(`${missing} terms added to review`); viewGlossary(); };
+	};
+	$app.onclick = (ev) => {
+		const b = ev.target.closest("[data-deck]");
+		if (!b) return;
+		ev.preventDefault();
+		const id = b.dataset.deck, k = `g:${id}`;
+		if (S.cards[k]) delete S.cards[k]; else addTermCard(id);
+		save();
+		document.querySelectorAll(`[data-deck="${CSS.escape(id)}"]`).forEach((x) => { const on = !!S.cards[k]; x.classList.toggle("good", on); x.textContent = on ? "In review ✓" : x.closest(".tod") ? "+ Add to review" : "+ Review"; });
+		document.querySelector(".topbar .sub").textContent = `${GLOSSARY.length} terms · ${GLOSSARY.filter((g) => inDeck(g.id)).length} in your review deck`;
+	};
+	document.getElementById("gq").addEventListener("input", (ev) => { gQuery = ev.target.value; drawList(); });
+	document.querySelectorAll(".gchip").forEach((c) => (c.onclick = () => {
+		gCat = c.dataset.cat;
+		document.querySelectorAll(".gchip").forEach((x) => x.classList.toggle("on", x === c));
+		document.querySelector(".tool.game").dataset.go = `#symquiz-${gCat}`;
+		drawList();
+	}));
+	drawList();
+}
+function startSymbolQuiz(cat = "all") {
+	const pool = GLOSSARY.filter((g) => cat === "all" || g.cat === cat);
+	const picks = shuffle(pool).slice(0, 10);
+	const entries = picks.map((g, i) => {
+		const symMode = i % 2 === 0;
+		const seenT = new Set([g.term]), seenS = new Set([g.sym]);
+		const distract = [];
+		for (const x of shuffle(GLOSSARY.filter((x) => x.cat === g.cat)).concat(shuffle(GLOSSARY))) {
+			if (distract.length === 3) break;
+			if (seenT.has(x.term) || seenS.has(x.sym)) continue;
+			seenT.add(x.term); seenS.add(x.sym); distract.push(x);
+		}
+		const opts = shuffle([g, ...distract]);
+		const item = symMode
+			? { t: "mcq", sym: g.sym, symCat: g.cat, q: `${catName(g.cat)}: what is this?`, opts: opts.map((o) => o.term), a: opts.indexOf(g), why: `${g.term}: ${g.def}` }
+			: { t: "mcq", codeOpts: true, q: `Which one is "${g.term}"? (${catName(g.cat)})`, opts: opts.map((o) => o.sym), a: opts.indexOf(g), why: g.def };
+		return { key: `gq:${g.id}:${i}`, track: GT, lesson: GL, idx: i, item, lang: g.lang, prelude: "" };
+	});
+	newSession("symquiz", entries, { cat, streak: 0, bestStreak: 0 });
+}
+function startVocab() {
+	let keys = dueCards().filter((k) => k.startsWith("g:"));
+	if (!keys.length) {
+		const deck = GLOSSARY.filter((g) => inDeck(g.id)).map((g) => `g:${g.id}`);
+		if (!deck.length) { toast("Add some terms to your review deck first"); return go("#glossary"); }
+		toast("Nothing due, so here's a practice round from your deck");
+		keys = deck;
+	}
+	newSession("vocab", shuffle(keys).slice(0, 15).map(entry));
+}
+
+// ───────────────────────── Themes ─────────────────────────
+const THEMES = [
+	{ id: "ink", n: "Ink", j: "墨", d: "The original. Calm dark slate with colorful tracks.", bg: "#0e1117", fg: "#e8ecf2", sw: ["#7aa7ff", "#3ccf8e", "#ffc83d"] },
+	{ id: "matrix", n: "Matrix", j: "緑", d: "Green code rain on pure black.", bg: "#000", fg: "#00ff41", rain: "#00ff41", sw: ["#00ff41", "#00b32c", "#0b2e13"] },
+	{ id: "redpill", n: "Red pill", j: "赤", d: "The same rain, in warning red.", bg: "#000", fg: "#ff2a3d", rain: "#ff2a3d", sw: ["#ff2a3d", "#c3122a", "#33080d"] },
+	{ id: "bluepill", n: "Blue pill", j: "青", d: "Cool electric-blue code rain.", bg: "#000", fg: "#2ad4ff", rain: "#2ad4ff", sw: ["#2ad4ff", "#1597c9", "#082733"] }
+];
+const themeNow = () => THEMES.find((t) => t.id === (localStorage.getItem("kodo-theme") || "ink")) || THEMES[0];
+function applyTheme() {
+	const t = themeNow();
+	const r = document.documentElement;
+	if (t.id === "ink") delete r.dataset.skin; else r.dataset.skin = t.id;
+	const m = document.querySelector("meta[name=theme-color]"); if (m) m.content = t.bg;
+	if (t.rain) startRain(t.rain); else stopRain();
+	if (r.dataset.skin) r.style.removeProperty("--accent");
+}
+function themeGrid() {
+	const cur = themeNow().id;
+	return `<div class="themes">${THEMES.map((t) => `<button class="th ${cur === t.id ? "on" : ""}" data-theme="${t.id}" style="background:${t.bg};color:${t.fg}" aria-pressed="${cur === t.id}">
+		${t.rain ? `<span class="th-rain" style="color:${t.rain}">ｱ0ｶ{ﾂ1ﾐ</span>` : ""}
+		<span class="nm">${esc(t.n)}<small>${t.j}</small></span><span class="ds">${esc(t.d)}</span>
+		<span class="sw">${t.sw.map((c) => `<i style="background:${c}"></i>`).join("")}</span></button>`).join("")}</div>`;
+}
+function bindThemeGrid(root, after) {
+	root.querySelectorAll("[data-theme]").forEach((b) => (b.onclick = () => {
+		localStorage.setItem("kodo-theme", b.dataset.theme); applyTheme();
+		root.querySelectorAll("[data-theme]").forEach((x) => { x.classList.toggle("on", x === b); x.setAttribute("aria-pressed", x === b); });
+		after && after();
+	}));
+}
+function openThemes() {
+	const d = document.createElement("div");
+	d.className = "modal";
+	d.innerHTML = `<div class="modal-sheet"><h2 style="margin:0 0 4px">Theme</h2><p class="muted small" style="margin:0 0 12px">Changes instantly and is remembered on this device.</p>${themeGrid()}<button class="btn block" id="thDone" style="margin-top:12px">Done</button></div>`;
+	document.body.appendChild(d);
+	bindThemeGrid(d);
+	d.querySelector("#thDone").onclick = () => d.remove();
+	d.addEventListener("click", (ev) => { if (ev.target === d) d.remove(); });
+}
+let rain = null;
+function stopRain() {
+	if (!rain) return;
+	cancelAnimationFrame(rain.raf); removeEventListener("resize", rain.resize); rain.canvas.remove(); rain = null;
+}
+function startRain(color) {
+	if (rain && rain.color === color) return;
+	stopRain();
+	const canvas = document.createElement("canvas");
+	canvas.id = "rain";
+	document.body.prepend(canvas);
+	const ctx = canvas.getContext("2d");
+	const chars = "ｱｲｳｴｵｶｷｸｹｺｻｼｽｾｿﾀﾁﾂﾃﾄﾅﾆﾇﾈﾉﾊﾋﾌﾍﾎﾏﾐﾑﾒﾓﾔﾕﾖﾗﾘﾙﾚﾛﾜﾝ0123456789{}[]()<>=+-*/%#:;~λσ";
+	const fs = 16;
+	const st = { canvas, color, raf: 0, cols: 0, drops: [], W: 0, H: 0 };
+	st.resize = () => {
+		st.W = canvas.width = innerWidth; st.H = canvas.height = innerHeight;
+		st.cols = Math.ceil(st.W / fs);
+		st.drops = Array.from({ length: st.cols }, () => Math.floor(Math.random() * -st.H / fs));
+		ctx.fillStyle = "#000"; ctx.fillRect(0, 0, st.W, st.H);
+	};
+	st.resize();
+	addEventListener("resize", st.resize);
+	const step = () => {
+		ctx.fillStyle = "rgba(0,0,0,0.085)"; ctx.fillRect(0, 0, st.W, st.H);
+		ctx.font = `${fs}px ui-monospace, Menlo, monospace`;
+		for (let i = 0; i < st.cols; i++) {
+			const y = st.drops[i] * fs;
+			if (y > 0) {
+				ctx.fillStyle = color; ctx.globalAlpha = 0.85;
+				ctx.fillText(chars[(Math.random() * chars.length) | 0], i * fs, y - fs);
+				ctx.fillStyle = "#e9fff0"; ctx.globalAlpha = 0.95;
+				ctx.fillText(chars[(Math.random() * chars.length) | 0], i * fs, y);
+				ctx.globalAlpha = 1;
+			}
+			if (y > st.H && Math.random() > 0.975) st.drops[i] = 0;
+			st.drops[i]++;
+		}
+	};
+	if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+		for (let k = 0; k < 120; k++) step();
+	} else {
+		let last = 0;
+		const frame = (t) => { st.raf = requestAnimationFrame(frame); if (document.hidden || t - last < 60) return; last = t; step(); };
+		st.raf = requestAnimationFrame(frame);
+	}
+	rain = st;
+}
+
 // ───────────────────────── Settings & sync ─────────────────────────
 let sync = null, syncUser = null, syncErr = "";
 async function initSync() {
@@ -769,6 +1025,8 @@ function viewSettings() {
 			<div class="field"><label>Practice plan: "After ___, I practice Kodo for 10 minutes."</label><input id="cue" value="${esc(S.settings.cue)}" placeholder="e.g. I get home from school, my morning coffee"></div>
 			<button class="btn primary block" id="saveSet">Save</button>
 		</div>
+		<div class="section-title">Theme</div>
+		<div class="card" id="themeCard">${themeGrid()}</div>
 		<div class="section-title">Cloud sync</div>
 		<div class="card">
 			${!hasCfg ? `<p style="margin-bottom:10px">Sync progress between your PC and iPhone with Firebase (free tier). Paste your Firebase web config below. You can reuse Kotoba's project. Or put it in config.js so friends don't need this step.</p>
@@ -790,6 +1048,7 @@ function viewSettings() {
 		</div>
 		<p class="small muted" style="text-align:center">Kodo Dojo · ${TRACKS.reduce((n, t) => n + t.lessons.length, 0)} lessons · every exercise is checked against the real runtimes</p>`;
 	bindGo();
+	bindThemeGrid(document.getElementById("themeCard"));
 	const $ = (id) => document.getElementById(id);
 	$("saveSet").onclick = () => { S.settings.name = $("name").value.trim(); S.settings.goal = Number($("goal").value); S.settings.cue = $("cue").value.trim().replace(/^after\s+/i, ""); save(); toast("Saved"); };
 	if ($("saveCfg")) $("saveCfg").onclick = async () => {
@@ -821,6 +1080,7 @@ function viewSettings() {
 }
 
 // ───────────────────────── Boot ─────────────────────────
+applyTheme();
 route();
 initSync();
 setTimeout(() => getRT("luau"), 300);
