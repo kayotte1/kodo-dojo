@@ -1,5 +1,5 @@
 // Kodo Dojo service worker: offline app shell + cached Python runtime.
-const VERSION = "kodo-v2";
+const VERSION = "kodo-v3";
 const SHELL = [
 	"./", "index.html", "styles.css", "app.js", "config.js", "sync.js", "manifest.json",
 	"content/luau.js", "content/python.js", "content/glossary.js",

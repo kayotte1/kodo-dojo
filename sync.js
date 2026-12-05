@@ -24,7 +24,9 @@ export function parseConfig(text) {
 
 export async function createSync(config, { onUser, onRemote }) {
 	const [appMod, authMod, fsMod] = await Promise.all([loadModule("app"), loadModule("auth"), loadModule("firestore")]);
-	const app = appMod.initializeApp(config, "kodo-dojo");
+	// Use the default app name on purpose: Kotoba Dojo runs on the same domain with the same
+	// Firebase project, so whoever is signed in to Kotoba is signed in here automatically.
+	const app = appMod.getApps().find((a) => a.name === "[DEFAULT]") || appMod.initializeApp(config);
 	const auth = authMod.getAuth(app);
 	const db = fsMod.getFirestore(app);
 	let user = null;
@@ -47,6 +49,7 @@ export async function createSync(config, { onUser, onRemote }) {
 		async signIn(email, pw) { await authMod.signInWithEmailAndPassword(auth, email, pw); },
 		async signUp(email, pw) { await authMod.createUserWithEmailAndPassword(auth, email, pw); },
 		async signOut() { await authMod.signOut(auth); },
+		async resetPassword(email) { await authMod.sendPasswordResetEmail(auth, email); },
 		async pull() {
 			if (!user) return null;
 			const snap = await fsMod.getDoc(ref());

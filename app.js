@@ -993,8 +993,9 @@ function startRain(color) {
 }
 
 // ───────────────────────── Settings & sync ─────────────────────────
-let sync = null, syncUser = null, syncErr = "";
-async function initSync() {
+let sync = null, syncUser = null, syncErr = "", syncMsg = "", syncEmail = "", syncReady = null;
+function initSync() { syncReady = initSyncInner(); return syncReady; }
+async function initSyncInner() {
 	const { parseConfig, createSync, mergeStates } = await import("./sync.js");
 	const cfg = FIREBASE_CONFIG || parseConfig(localStorage.getItem("kodo-fbcfg"));
 	if (!cfg) return;
@@ -1033,12 +1034,14 @@ function viewSettings() {
 				<div class="field"><textarea id="cfg" rows="5" placeholder='{ "apiKey": "...", "authDomain": "...", "projectId": "...", "appId": "..." }'></textarea></div>
 				<button class="btn block" id="saveCfg">Save config</button>`
 			: syncUser ? `<p style="margin-bottom:10px">Signed in as <b style="color:var(--text)">${esc(syncUser.email)}</b>. Progress syncs automatically.</p><button class="btn block" id="out">Sign out</button>`
-			: `<p style="margin-bottom:10px">Sign in to sync. Use the same email on every device.</p>
-				<div class="field"><input id="em" type="email" placeholder="Email" autocomplete="email"></div>
+			: `<p style="margin-bottom:10px">Kodo shares accounts with Kotoba Dojo. If you're signed in to Kotoba on this device, you'll be signed in here automatically. Otherwise, sign in with the <b style="color:var(--text)">same email and password you use for Kotoba</b>.</p>
+				<div class="field"><input id="em" type="email" placeholder="Email" autocomplete="email" value="${esc(syncEmail)}" autocapitalize="off"></div>
 				<div class="field"><input id="pw" type="password" placeholder="Password (6+ characters)" autocomplete="current-password"></div>
 				<div class="btn-row"><button class="btn primary" id="in">Sign in</button><button class="btn" id="up">Create account</button></div>
+				<button class="btn block" id="forgot" style="margin-top:10px">Forgot password?</button>
 				${!FIREBASE_CONFIG ? `<button class="btn block" id="clrCfg" style="margin-top:10px">Remove Firebase config</button>` : ""}`}
 			${syncErr ? `<p class="small" style="color:var(--bad);margin-top:10px">${esc(syncErr)}</p>` : ""}
+			${syncMsg ? `<p class="small" style="color:var(--good);margin-top:10px">${esc(syncMsg)}</p>` : ""}
 		</div>
 		<div class="section-title">Your data</div>
 		<div class="card">
@@ -1059,14 +1062,46 @@ function viewSettings() {
 		await initSync(); viewSettings();
 	};
 	if ($("clrCfg")) $("clrCfg").onclick = () => { localStorage.removeItem("kodo-fbcfg"); location.reload(); };
-	const auth = async (fn) => {
-		if (!sync) { syncErr = syncErr || "Sync isn't ready yet."; return viewSettings(); }
-		try { syncErr = ""; await sync[fn]($("em").value.trim(), $("pw").value); }
-		catch (e) { syncErr = (e.code || e.message || "").replace("auth/", "").replace(/-/g, " "); viewSettings(); }
+	const AUTH_MSG = {
+		"auth/email-already-in-use": "That email already has an account, probably from Kotoba. Tap Sign in instead, using your Kotoba password.",
+		"auth/invalid-credential": "Email or password doesn't match an account. Check for typos, or tap Forgot password.",
+		"auth/wrong-password": "Wrong password. Tap Forgot password to reset it.",
+		"auth/user-not-found": "No account with that email. Check the spelling, or tap Create account.",
+		"auth/invalid-email": "That doesn't look like a valid email address.",
+		"auth/missing-email": "Type your email first.",
+		"auth/missing-password": "Type your password first.",
+		"auth/weak-password": "Password needs at least 6 characters.",
+		"auth/too-many-requests": "Too many tries. Wait a few minutes, or reset your password.",
+		"auth/network-request-failed": "Couldn't reach Firebase. Check your internet connection.",
+		"auth/operation-not-allowed": "Email/password sign-in is turned off in your Firebase project (Authentication → Sign-in method)."
 	};
-	if ($("in")) $("in").onclick = () => auth("signIn");
-	if ($("up")) $("up").onclick = () => auth("signUp");
-	if ($("out")) $("out").onclick = async () => { await sync.signOut(); };
+	const auth = async (fn, btn) => {
+		syncEmail = $("em").value.trim(); syncErr = ""; syncMsg = "";
+		const label = btn.textContent; btn.disabled = true; btn.innerHTML = `<span class="spinner"></span>`;
+		try {
+			if (!sync && syncReady) await syncReady;
+			if (!sync) throw { code: "kodo/not-ready" };
+			if (fn === "resetPassword") {
+				if (!syncEmail) throw { code: "auth/missing-email" };
+				await sync.resetPassword(syncEmail);
+				syncMsg = `If ${syncEmail} has an account, a reset link is on its way. Check spam too.`;
+			} else {
+				const pw = $("pw").value;
+				if (!syncEmail) throw { code: "auth/missing-email" };
+				if (!pw) throw { code: "auth/missing-password" };
+				await sync[fn](syncEmail, pw);
+				return;
+			}
+		} catch (e) {
+			syncErr = AUTH_MSG[e.code] || (e.code === "kodo/not-ready" ? (syncErr || "Couldn't load Firebase. Check your connection and reopen the app.") : `Something went wrong: ${(e.code || e.message || "unknown error").replace("auth/", "").replace(/-/g, " ")}`);
+		}
+		btn.disabled = false; btn.textContent = label;
+		viewSettings();
+	};
+	if ($("in")) $("in").onclick = (ev) => auth("signIn", ev.currentTarget);
+	if ($("up")) $("up").onclick = (ev) => auth("signUp", ev.currentTarget);
+	if ($("forgot")) $("forgot").onclick = (ev) => auth("resetPassword", ev.currentTarget);
+	if ($("out")) $("out").onclick = async () => { syncErr = ""; syncMsg = ""; await sync.signOut(); };
 	$("exp").onclick = () => {
 		const blob = new Blob([JSON.stringify(S, null, 2)], { type: "application/json" });
 		const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `kodo-progress-${today()}.json`; a.click();
