@@ -415,12 +415,14 @@ function showSheet(e, res, ctl) {
 	if (isPre) s.xp += 2;
 	const good = isPre || res.correct;
 	if (s.mode === "symquiz" && first) { s.streak = res.correct ? (s.streak || 0) + 1 : 0; s.bestStreak = Math.max(s.bestStreak || 0, s.streak); }
-	let verdict = isPre ? (res.correct ? "Good guess!" : "Now you know.") : res.correct ? pick(["Correct.", "Nice.", "Exactly.", "Locked in.", "Clean."]) : "Not quite.";
+	// "Didn't know" on a flashcard is an honest self-rating, not a wrong answer.
+	const honest = item.t === "term" && !res.correct;
+	let verdict = isPre ? (res.correct ? "Good guess!" : "Now you know.") : honest ? pick(["Now you know it.", "Good call being honest.", "Noted. This one's coming back."]) : res.correct ? pick(["Correct.", "Nice.", "Exactly.", "Locked in.", "Clean."]) : "Not quite.";
 	if (s.mode === "symquiz" && res.correct && s.streak > 1) verdict += ` ${s.streak} in a row!`;
-	const why = `${res.detail ? `${res.detail}` : ""}${item.why ? `<div style="margin-top:6px">${esc(item.why)}</div>` : ""}${isPre ? `<div class="small muted" style="margin-top:8px">Guessing before you're taught makes the real answer stick better, even when the guess is wrong.</div>` : ""}`;
-	sheet.className = `sheet ${good ? "good" : "bad"}`;
+	const why = `${res.detail ? `${res.detail}` : ""}${item.why ? `<div style="margin-top:6px">${esc(item.why)}</div>` : ""}${isPre ? `<div class="small muted" style="margin-top:8px">Guessing before you're taught makes the real answer stick better, even when the guess is wrong.</div>` : ""}${honest ? `<div class="small muted">It'll come back soon, and each time it'll stick a bit better.</div>` : ""}`;
+	sheet.className = `sheet ${honest ? "neutral" : good ? "good" : "bad"}`;
 	const reviewish = ["review", "practice", "weak", "vocab"].includes(s.mode);
-	let buttons = `<button class="btn ${good ? "good" : "bad"} block" id="next">Continue</button>`;
+	let buttons = `<button class="btn ${honest ? "primary" : good ? "good" : "bad"} block" id="next">Continue</button>`;
 	if (reviewish && res.correct && REVIEWABLE.has(item.t)) {
 		buttons = `<div class="btn-row rate"><button class="btn" data-q="3">Hard<small>sooner</small></button><button class="btn good" data-q="4">Good<small>normal</small></button><button class="btn" data-q="5">Easy<small>later</small></button></div>`;
 	}
@@ -440,7 +442,7 @@ function showSheet(e, res, ctl) {
 	};
 	sheet.querySelectorAll("[data-q]").forEach((b) => (b.onclick = () => advance(Number(b.dataset.q))));
 	const nb = document.getElementById("next"); if (nb) nb.onclick = () => advance(4);
-	if (!good) { const it = document.getElementById("item"); it.classList.add("shake"); setTimeout(() => it.classList.remove("shake"), 400); }
+	if (!good && !honest) { const it = document.getElementById("item"); it.classList.add("shake"); setTimeout(() => it.classList.remove("shake"), 400); }
 }
 
 // ───────────────────────── Item controllers ─────────────────────────

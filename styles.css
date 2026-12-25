@@ -271,3 +271,6 @@ body.in-session #rain { opacity: .14; }
 .opts.symopts .opt { min-height: 86px; display: grid; place-items: center; }
 .opts.symopts .opt pre { font-size: 24px; font-weight: 800; text-align: center; white-space: pre-wrap; overflow-wrap: anywhere; }
 #themesBtn { font-size: 22px; }
+.sheet.neutral { background: #141c2c; border-color: #2f4670; }
+.sheet.neutral .verdict { color: var(--accent); }
+[data-skin] .sheet.neutral { background: rgba(0, 0, 0, 0.94); border-color: var(--line); }
